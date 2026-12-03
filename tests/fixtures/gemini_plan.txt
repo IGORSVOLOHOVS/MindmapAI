@@ -1,0 +1,5 @@
+# Recorded Gemini answer to the /plan prompt for the input below, kept for the offline demo and the tests.
+# input: go to the store, buy milk, walk the dog
+go to the store | Go to Store
+buy milk | Buy Milk
+walk the dog | Walk Dog

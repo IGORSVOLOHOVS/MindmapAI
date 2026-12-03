@@ -8,10 +8,10 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional, TextIO, Tuple
 
 import graphviz
 from dotenv import load_dotenv
@@ -147,7 +147,12 @@ async def call_gemini_cli(prompt: str) -> Tuple[int, str, str]:
         return -1, "", f"Internal server error while calling Gemini: {e}"
 
 
-async def get_mindmap_tasks_from_gemini(text: str) -> Optional[List[Tuple[str, str]]]:
+GeminiCall = Callable[[str], Awaitable[Tuple[int, str, str]]]
+
+
+async def get_mindmap_tasks_from_gemini(
+    text: str, ask_gemini: GeminiCall = call_gemini_cli
+) -> Optional[List[Tuple[str, str]]]:
     logger.info(f"Crafting prompt for Gemini (mind map) filtering. Input: '{text}'")
 
     prompt = f"""You are a planning assistant. Your job is to extract ONLY RELEVANT tasks for a plan from the user's text.
@@ -171,7 +176,7 @@ User text to process:
 "{text}"
 """
 
-    returncode, stdout, stderr = await call_gemini_cli(prompt)
+    returncode, stdout, stderr = await ask_gemini(prompt)
 
     if returncode != 0 or not stdout:
         logger.error(f"Gemini (plan) CLI error: {stderr or 'No output'}")
@@ -403,7 +408,73 @@ def run_forever(bot_main: Callable[[], int] = main, sleep: Callable[[float], Non
             sleep(15)
 
 
-if __name__ == "__main__":
+# --- Demo mode: no Telegram token, no Gemini login ---
+
+DEMO_SAMPLE = "go to the store, buy milk, walk the dog"
+DEMO_RECORDING = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "gemini_plan.txt"
+DEMO_OUT = Path("demo_out")
+
+
+def demo_label(task: str) -> str:
+    """A short label made offline: up to three words, articles dropped, capitalised."""
+    words = [word for word in task.split() if word.lower() not in {"a", "an", "the"}]
+    return " ".join(word.capitalize() for word in words[:3])
+
+
+def demo_gemini(text: str, recording: Path = DEMO_RECORDING) -> GeminiCall:
+    """A stand-in for call_gemini_cli: the recorded answer for the recorded input, else an offline split."""
+
+    def normalise(value: str) -> str:
+        return " ".join(value.lower().replace(",", " , ").split())
+
+    async def answer(prompt: str) -> Tuple[int, str, str]:
+        if recording.is_file():
+            lines = recording.read_text(encoding="utf-8").splitlines()
+            recorded_input = next((line[len("# input:") :] for line in lines if line.startswith("# input:")), "")
+            if normalise(recorded_input) == normalise(text):
+                return 0, "\n".join(line for line in lines if not line.startswith("#")), ""
+        tasks = [part.strip() for part in text.replace("\n", ",").split(",") if part.strip()]
+        return 0, "\n".join(f"{task} | {demo_label(task)}" for task in tasks), ""
+
+    return answer
+
+
+def run_demo(text: str, out_dir: Path = DEMO_OUT, recording: Path = DEMO_RECORDING) -> int:
+    """Run /plan once in the console: recorded Gemini answer, printed chain, .dot and (with Graphviz) PNG."""
+    print("MindmapAI demo: no Telegram token and no Gemini login - Gemini's answer is recorded or made offline.")
+    print(f"Plan: {text}")
+    tasks = asyncio.run(get_mindmap_tasks_from_gemini(text, ask_gemini=demo_gemini(text, recording)))
+    if not tasks:
+        print("No tasks found in the plan.")
+        return 1
+    for number, (task, label) in enumerate(tasks, 1):
+        print(f"{number}. {label}  ({task})")
+    print("Chain: " + " -> ".join(label for _, label in tasks))
+    graph = build_mind_map(tasks)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dot_file = out_dir / "mindmap.dot"
+    dot_file.write_text(graph.source, encoding="utf-8")
+    print(f"Graph source: {dot_file}")
+    if shutil.which("dot"):
+        png = graph.render(filename=str(out_dir / "mindmap"), format="png", cleanup=True)
+        print(f"Picture: {png}")
+    else:
+        print("Graphviz `dot` not found, so no PNG: the list above and the .dot file are the diagram.")
+    return 0
+
+
+def cli(argv: List[str], stdin: TextIO = sys.stdin) -> int:
+    """`--demo [plan...]` (or MINDMAP_AI_DEMO=1) runs the offline demo; anything else starts the bot as before."""
+    if "--demo" in argv or os.getenv("MINDMAP_AI_DEMO") == "1":
+        logging.basicConfig(level=logging.WARNING, format=LOG_FORMAT)
+        text = " ".join(arg for arg in argv if arg != "--demo").strip()
+        if not text and not stdin.isatty():
+            text = stdin.read().strip()
+        return run_demo(text or DEMO_SAMPLE)
     log_file = configure_logging(default_log_dir())
     logger.info(f"Session log: {log_file}")
-    sys.exit(run_forever())
+    return run_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(cli(sys.argv[1:]))

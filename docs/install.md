@@ -12,6 +12,8 @@
 
    `.env` is gitignored and never committed.
 
+To see it work before steps 3-5, run the offline demo, which needs no token, no Gemini login and no network: `uv run --frozen python app/bot.py --demo "go to the store, buy milk, walk the dog"` (see the README). `.env.example` lists the variables.
+
 Start the bot with `.\recipe.ps1 run`. The console shows each start-up step: `gemini` found, `dot` found or not, the token read, and `Starting bot`. It stops with exit code 1 when `gemini` or the token is missing.
 
 `.\recipe.ps1 build` packs the module into a wheel in `dist\`. The wheel installs a `mindmap-ai` command.
