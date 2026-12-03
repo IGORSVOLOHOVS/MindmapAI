@@ -27,3 +27,6 @@ __pycache__/
 .env
 *.egg-info/
 chrome-headless-shell/
+
+# What the offline demo draws
+/demo_out/

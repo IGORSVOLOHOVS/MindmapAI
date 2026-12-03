@@ -8,6 +8,15 @@ A Telegram bot that turns a written plan into a mind-map picture and answers que
 
 Any other message gets a pointer to the two commands.
 
+## Try it without keys / hardware
+
+```powershell
+uv sync --frozen
+uv run --frozen python app/bot.py --demo "go to the store, buy milk, walk the dog"
+```
+
+The demo runs `/plan` once in the console, with no Telegram token and no Gemini login: Gemini's answer for that sample comes from a recording (`tests/fixtures/gemini_plan.txt`), and any other plan is split offline at commas. It prints the chain `Go to Store -> Buy Milk -> Walk Dog`, writes `demo_out/mindmap.dot` and, when Graphviz's `dot` is on PATH, `demo_out/mindmap.png`. The plan can also come on stdin, and `MINDMAP_AI_DEMO=1` does the same as `--demo`. Without the flag the bot starts exactly as before.
+
 ## Use
 
 ```powershell
